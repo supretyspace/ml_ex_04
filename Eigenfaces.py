@@ -98,21 +98,27 @@ def calculate_average_face(train):
     """
     Calculate the average image using all training images.
     """
-    raise NotImplementedError("Implement calculate_average_face().")
-
+    #raise NotImplementedError("Implement calculate_average_face().")
+    return np.mean(train, axis=0)
 
 def calculate_eigenfaces(train, avg, num_eigenfaces):
     """
     Calculate the principal directions of the centered training set using SVD.
     """
-    raise NotImplementedError("Implement calculate_eigenfaces().")
+    centered = train - avg
+    _, _, vt = np.linalg.svd(centered, full_matrices=False)
+    return vt[:num_eigenfaces]
+
+    #raise NotImplementedError("Implement calculate_eigenfaces().")
 
 
 def get_feature_representation(images, eigenfaces, avg, num_eigenfaces):
     """
     Project all images into the PCA space spanned by the first num_eigenfaces components.
     """
-    raise NotImplementedError("Implement get_feature_representation().")
+    centered = images - avg
+    return centered @ eigenfaces[:num_eigenfaces].T
+    #raise NotImplementedError("Implement get_feature_representation().")
 
 
 def calculate_feature_statistics(features):
@@ -122,7 +128,13 @@ def calculate_feature_statistics(features):
     Standardize every feature by centering it to zero mean
     and rescaling it to unit standard deviation. Implement this with NumPy only.
     """
-    raise NotImplementedError("Implement calculate_feature_statistics().")
+    feature_mean = np.mean(features, axis=0)
+    feature_std = np.std(features, axis=0)
+
+    feature_std[feature_std == 0] = 1.0
+
+    return feature_mean, feature_std
+    #raise NotImplementedError("Implement calculate_feature_statistics().")
 
 
 def standardize_features(features, feature_mean, feature_std):
@@ -131,14 +143,25 @@ def standardize_features(features, feature_mean, feature_std):
 
     Apply the same transformation to the training features and later to every test image.
     """
-    raise NotImplementedError("Implement standardize_features().")
+    return (features - feature_mean) / feature_std
+    #raise NotImplementedError("Implement standardize_features().")
 
 
 def reconstruct_image(img, eigenfaces, avg, num_eigenfaces, h, w):
     """
     Reconstruct an image from the first num_eigenfaces principal components.
     """
-    raise NotImplementedError("Implement reconstruct_image().")
+    coeffs = get_feature_representation(
+        img.reshape(1, -1),
+        eigenfaces,
+        avg,
+        num_eigenfaces
+    )
+
+    reconstruction = avg + coeffs @ eigenfaces[:num_eigenfaces]
+
+    return reconstruction.reshape(h, w)
+    #raise NotImplementedError("Implement reconstruct_image().")
 
 
 def process_and_train(labels, train, num_images, h, w, classifier_type="logistic", num_eigenfaces=None):
@@ -146,7 +169,37 @@ def process_and_train(labels, train, num_images, h, w, classifier_type="logistic
     Compute PCA features and train one classifier on top of them.
     For Logistic Regression, standardize the PCA features with your own helper functions.
     """
-    raise NotImplementedError("Implement process_and_train().")
+    if num_eigenfaces is None:
+        num_eigenfaces = min(num_images, train.shape[1])
+
+    avg = calculate_average_face(train)
+
+    eigenfaces = calculate_eigenfaces(
+        train,
+        avg,
+        num_eigenfaces
+    )
+
+    features = get_feature_representation(
+        train,
+        eigenfaces,
+        avg,
+        num_eigenfaces
+    )
+
+    classifier = _build_classifier(classifier_type)
+
+    if _uses_feature_scaling(classifier_type):
+        feature_mean, feature_std = calculate_feature_statistics(features)
+        TRAINED_STANDARDIZATION[classifier_type] = (feature_mean, feature_std)
+        features = standardize_features(features, feature_mean, feature_std)
+
+    classifier.fit(features, labels)
+
+    TRAINED_CLASSIFIERS[classifier_type] = classifier
+
+    return eigenfaces, num_eigenfaces, avg
+    #raise NotImplementedError("Implement process_and_train().")
 
 
 def train_both_classifiers(labels, train, num_images, h, w, num_eigenfaces=None):
@@ -154,7 +207,29 @@ def train_both_classifiers(labels, train, num_images, h, w, num_eigenfaces=None)
     Train Logistic Regression and Gaussian Naive Bayes on the same PCA features.
     For Logistic Regression, standardize the PCA features with your own helper functions.
     """
-    raise NotImplementedError("Implement train_both_classifiers() after process_and_train().")
+    eigenfaces, num_eigenfaces, avg = process_and_train(
+        labels,
+        train,
+        num_images,
+        h,
+        w,
+        classifier_type="logistic",
+        num_eigenfaces=num_eigenfaces,
+    )
+
+    process_and_train(
+        labels,
+        train,
+        num_images,
+        h,
+        w,
+        classifier_type="gaussian_nb",
+        num_eigenfaces=num_eigenfaces,
+    )
+
+    return eigenfaces, num_eigenfaces, avg
+
+    #raise NotImplementedError("Implement train_both_classifiers() after process_and_train().")
 
 
 def classify_image(img, eigenfaces, avg, num_eigenfaces, h, w, classifier_type="logistic"):
@@ -162,4 +237,24 @@ def classify_image(img, eigenfaces, avg, num_eigenfaces, h, w, classifier_type="
     Predict the class label of one image from its PCA coefficients.
     If Logistic Regression is used, apply the same feature standardization as during training.
     """
-    raise NotImplementedError("Implement classify_image().")
+    features = get_feature_representation(
+        img.reshape(1, -1),
+        eigenfaces,
+        avg,
+        num_eigenfaces
+    )
+
+    if (
+            _uses_feature_scaling(classifier_type)
+            and classifier_type in TRAINED_STANDARDIZATION
+    ):
+        mean, std = TRAINED_STANDARDIZATION[classifier_type]
+        features = standardize_features(features, mean, std)
+
+    if classifier_type not in TRAINED_CLASSIFIERS:
+        return np.array(["unknown"])
+
+    classifier = TRAINED_CLASSIFIERS[classifier_type]
+
+    return classifier.predict(features)
+    #raise NotImplementedError("Implement classify_image().")
